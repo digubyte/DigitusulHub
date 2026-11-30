@@ -191,3 +191,13 @@ export async function bulkDeleteFlyers(user: CurrentUser, opts: { ids?: string[]
   }
   return { deleted: allowed.length, skipped: rows.length - allowed.length };
 }
+
+/** Códigos de produtos usados em flyers dos últimos `days` dias (para não repetir). */
+export async function recentlyUsedCodes(days: number): Promise<Set<string>> {
+  if (days <= 0) return new Set();
+  const since = new Date(Date.now() - days * 86_400_000);
+  const rows = await db.flyerProject.findMany({ where: { createdAt: { gte: since }, deletedAt: null, isTemplate: false }, select: { products: true }, take: 2000 });
+  const codes = new Set<string>();
+  for (const r of rows) for (const p of parseJson<Product[]>(r.products, [])) if (p.code) codes.add(p.code);
+  return codes;
+}

@@ -22,11 +22,15 @@ export interface CatalogProduct {
   imageUrl: string | null;
   url: string;
   stock: number;
+  /** Marca (minúsculas, como no site). */
+  brand: string;
+  /** Marcado como lançamento no site. */
+  isNew: boolean;
 }
 
-interface Hit { nome?: string; codigo?: string | number; preco?: number; preco_original?: number; estoque?: number; imagem?: string; url?: string }
+interface Hit { nome?: string; codigo?: string | number; preco?: number; preco_original?: number; estoque?: number; imagem?: string; url?: string; marca_nome?: string; lancamento?: number }
 
-const ATTRS = ["nome", "codigo", "preco", "preco_original", "estoque", "imagem", "url"];
+const ATTRS = ["nome", "codigo", "preco", "preco_original", "estoque", "imagem", "url", "marca_nome", "lancamento"];
 
 async function algolia<T>(path: string, body: unknown): Promise<T> {
   let res: Response;
@@ -56,6 +60,8 @@ function toProduct(h: Hit): CatalogProduct | null {
     imageUrl: img,
     url: h.url ? (h.url.startsWith("http") ? h.url : `${SITE_URL}${h.url}`) : SITE_URL,
     stock: Number(h.estoque ?? 0),
+    brand: String(h.marca_nome ?? "").trim().toLowerCase(),
+    isNew: Number(h.lancamento ?? 0) > 0,
   };
 }
 

@@ -121,7 +121,7 @@ export function BrandKitAdmin({ initial }: { initial: BrandKitView }) {
 
       <section>
         <h2 className="text-lg font-semibold">Frases e chamadas aprovadas</h2>
-        <p className="mb-3 text-sm text-ink-muted">Frases ficam disponíveis no gerador. Os <strong>selos de condição</strong> (ex.: “10x sem juros”) aparecem para ligar/desligar em cada flyer; sem nenhum cadastrado, valem os padrões: 10% OFF no PIX · 10x sem juros · Entrega para todo o Brasil.</p>
+        <p className="mb-3 text-sm text-ink-muted">Frases ficam disponíveis no gerador. Os <strong>selos de condição</strong> (ex.: “10x sem juros”) aparecem para ligar/desligar em cada flyer; sem nenhum cadastrado, valem os padrões: 10x sem juros · Entrega para todo o Brasil.</p>
         <div className="card p-4">
           <div className="mb-3 flex flex-col gap-2 sm:flex-row">
             <select className="input sm:w-48" value={phrase.category} onChange={(e) => setPhrase({ ...phrase, category: e.target.value })}>

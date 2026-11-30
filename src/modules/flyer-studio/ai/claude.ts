@@ -133,3 +133,42 @@ export async function catalogPickRelevant(prompt: string, requested: number, can
   const allowed = new Set(candidates.map((c) => c.code));
   return [...new Set(out.codigos)].filter((c) => allowed.has(c)).slice(0, requested);
 }
+
+// ───────────────────────── Curadoria do lote do dia ─────────────────────────
+
+const CurateSchema = z.object({
+  flyers: z.array(z.object({ tema: z.string(), codigos: z.array(z.string()) })),
+});
+
+export interface CurateCandidate { code: string; name: string; brand: string; cardPriceCents: number; stock: number; isNew: boolean }
+
+/**
+ * A IA escolhe e agrupa os produtos do lote por relevância comercial (não pela
+ * ordem do site). Devolve, na ordem dos tamanhos pedidos, os códigos de cada flyer.
+ * O resultado é validado: só códigos da lista, sem repetir, no máximo o tamanho pedido.
+ */
+export async function curateBatch(candidates: CurateCandidate[], sizes: number[], context: string) {
+  const list = candidates
+    .map((c) => `${c.code} | ${c.name} | ${c.brand || "-"} | R$ ${(c.cardPriceCents / 100).toFixed(2)} | estoque ${c.stock}${c.isNew ? " | lançamento" : ""}`)
+    .join("\n");
+  const plan = sizes.map((s, i) => `Flyer ${i + 1}: ${s} produto${s > 1 ? "s" : " (destaque)"}`).join("\n");
+  const out = await parseWithClaude({
+    system: `Você é curador de marketing de varejo da Digitusul (informática, papelaria, escritório, limpeza, utilidades).
+Monte os flyers do dia escolhendo produtos da lista de candidatos. Critérios, em ordem:
+1. Relevância comercial: produtos com mais apelo de venda — conhecidos, desejados, úteis no dia a dia, marcas fortes, bom estoque e lançamentos. Evite itens obscuros, peças avulsas sem apelo e acessórios de nicho.
+2. Variedade: NÃO coloque variações do mesmo produto (mesmo item em outra cor, aroma, tamanho ou voltagem) no mesmo lote, salvo se não houver alternativa. Não repita códigos.
+3. Coerência: em cada flyer com vários produtos, junte itens que combinam (mesmo uso, ambiente ou público). Os flyers de 1 produto são destaques: escolha os itens de maior apelo e valor.
+Responda com um item em "flyers" para cada flyer do plano, na mesma ordem, com "tema" (até 3 palavras, sem preços) e "codigos" (apenas códigos da lista, exatamente a quantidade pedida quando possível).`,
+    content: [{ type: "text", text: `${context}\n\nPlano:\n${plan}\n\nCandidatos (código | nome | marca | preço no cartão | estoque):\n${list}` }],
+    schema: CurateSchema,
+    effort: "medium",
+  });
+  const allowed = new Set(candidates.map((c) => c.code));
+  const used = new Set<string>();
+  return sizes.map((size, i) => {
+    const f = out.flyers[i];
+    const codes = (f?.codigos ?? []).filter((c) => allowed.has(c) && !used.has(c)).slice(0, size);
+    codes.forEach((c) => used.add(c));
+    return { theme: (f?.tema ?? "").slice(0, 40), codes };
+  });
+}

@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
-import { useMemo, useRef, useState } from "react";
-import { Check, Dices, Layers, RotateCcw, Search, Tag, Wand2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Dices, Layers, RotateCcw, Search, Sparkles, Tag, Wand2, X } from "lucide-react";
 import { api, Spinner } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/core/util";
@@ -42,6 +42,11 @@ export function BatchDay({ ctx }: { ctx: StudioContext }) {
   const [extra, setExtra] = useState("");
   const allSeals = useMemo(() => sealsFromKit(ctx.brandKit.approvedPhrases), [ctx.brandKit.approvedPhrases]);
   const [seals, setSeals] = useState<string[]>(allSeals);
+  const [brands, setBrands] = useState<{ brand: string; label: string; count: number }[] | null>(null);
+  const [brandSel, setBrandSel] = useState<string[]>([]);
+  const [avoidDays, setAvoidDays] = useState(15);
+  const [allowVariants, setAllowVariants] = useState(false);
+  const [planInfo, setPlanInfo] = useState<string | null>(null);
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [spare, setSpare] = useState<Spare[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -61,6 +66,22 @@ export function BatchDay({ ctx }: { ctx: StudioContext }) {
   const cat = CATEGORIES.find((c) => c.key === layout.category)!;
   const styleLabel = useStyle ? cat.label : "Estilo livre";
 
+  // Marcas da categoria/palavra escolhida (carregadas ao escolher).
+  const sourceKey = source === "categoria" ? category : term.trim();
+  useEffect(() => { setBrands(null); setBrandSel([]); }, [source, sourceKey]);
+  useEffect(() => {
+    if (source !== "categoria" || !category) return;
+    void loadBrands();
+  }, [source, category]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function loadBrands() {
+    if (source === "palavra" && term.trim().length < 2) { toast.error("Digite uma palavra-chave."); return; }
+    setBusy("brands");
+    try {
+      const r = await api<{ brands: { brand: string; label: string; count: number }[]; found: number }>("/api/catalog", { method: "POST", json: { action: "batch-brands", ...(source === "categoria" ? { category } : { term: term.trim() }) } });
+      setBrands(r.brands);
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
+  }
+
   async function run(key: string, fn: () => Promise<void>) {
     setBusy(key);
     try { await fn(); } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
@@ -74,10 +95,15 @@ export function BatchDay({ ctx }: { ctx: StudioContext }) {
   const build = () => run("plan", async () => {
     if (source === "categoria" && !category) { toast.error("Escolha uma categoria do site."); return; }
     if (source === "palavra" && term.trim().length < 2) { toast.error("Digite uma palavra-chave."); return; }
-    const r = await api<{ flyers: Group[]; spare: Spare[]; found: number; imageErrors: string[] }>("/api/catalog", {
+    const r = await api<{ flyers: Group[]; spare: Spare[]; found: number; imageErrors: string[]; mode: "ia" | "regras"; aiError: string | null; skippedRecent: number; removedVariants: number }>("/api/catalog", {
       method: "POST",
-      json: { action: "batch-plan", sizes, ...(source === "categoria" ? { category } : { term: term.trim() }) },
+      json: { action: "batch-plan", sizes, brands: brandSel, avoidDays, allowVariants, ...(source === "categoria" ? { category } : { term: term.trim() }) },
     });
+    setPlanInfo([
+      r.mode === "ia" ? "Produtos escolhidos e agrupados pela IA por relevância." : r.aiError ?? "Relevância pelas regras da plataforma (estoque, lançamentos e valor).",
+      r.skippedRecent ? `${r.skippedRecent} usados nos últimos ${avoidDays} dias ficaram de fora.` : "",
+      r.removedVariants ? `${r.removedVariants} variações repetidas (cor/aroma/tamanho) removidas.` : "",
+    ].filter(Boolean).join(" "));
     setGroups(r.flyers.map((f) => ({ theme: f.theme, products: f.products })));
     setSpare(r.spare);
     setResult(null);
@@ -182,12 +208,33 @@ export function BatchDay({ ctx }: { ctx: StudioContext }) {
               </div>
             ) : (
               <div className="space-y-1.5">
-                <input className="input h-11 text-[15px]" autoFocus placeholder="Ex.: gamer, café, limpeza, sublimação" value={term} onChange={(e) => setTerm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !busy && build()} />
+                <div className="flex gap-2">
+                  <input className="input h-11 text-[15px]" autoFocus placeholder="Ex.: gamer, café, limpeza, sublimação" value={term} onChange={(e) => setTerm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !busy && build()} />
+                  <button className="btn-secondary h-11 shrink-0" onClick={loadBrands} disabled={!!busy || term.trim().length < 2} title="Ver as marcas encontradas para filtrar">{busy === "brands" ? <Spinner /> : <Tag className="h-4 w-4" />}Marcas</button>
+                </div>
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {["gamer", "fone", "caixa de som", "café", "limpeza", "papel A4", "sublimação", "escritório"].map((t) => (
                     <button key={t} type="button" onClick={() => setTerm(t)} className={cn("rounded-full border px-2.5 py-0.5 text-[12px] transition-colors", term === t ? "border-brand-300 bg-brand-50 text-brand-700" : "border-zinc-200 text-zinc-500 hover:border-zinc-300 hover:text-ink")}>{t}</button>
                   ))}
                 </div>
+              </div>
+            )}
+            {(busy === "brands" || brands) && (
+              <div className="space-y-1.5">
+                <p className="label">Marcas <span className="font-normal text-zinc-400">(opcional — nenhuma marcada = todas)</span></p>
+                {busy === "brands" ? <p className="flex items-center gap-2 text-xs text-zinc-500"><Spinner />Carregando marcas…</p> : brands && brands.length === 0 ? <p className="text-xs text-zinc-500">Nenhum produto com foto e estoque nessa busca.</p> : (
+                  <div className="thin-scroll flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                    {brands!.map((m) => {
+                      const on = brandSel.includes(m.brand);
+                      return (
+                        <button key={m.brand} type="button" role="checkbox" aria-checked={on} onClick={() => setBrandSel(on ? brandSel.filter((x) => x !== m.brand) : [...brandSel, m.brand])}
+                          className={cn("rounded-lg border px-2.5 py-1 text-[13px] transition-colors", on ? "border-brand-600 bg-brand-600 text-white" : "border-zinc-200 bg-surface text-zinc-600 hover:border-brand-300")}>
+                          {m.label} <span className={on ? "text-white/70" : "text-zinc-400"}>{m.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -196,7 +243,12 @@ export function BatchDay({ ctx }: { ctx: StudioContext }) {
             <p className="text-sm font-medium">Flyers do dia</p>
             <div className="flex flex-wrap items-center gap-2 text-sm">{num(multiCount, setMultiCount, 0, 6, "Quantidade de flyers com vários produtos")}<span>flyers com</span>{num(multiSize, setMultiSize, 2, 12, "Produtos por flyer")}<span>produtos</span></div>
             <div className="flex flex-wrap items-center gap-2 text-sm">{num(singleCount, setSingleCount, 0, 6, "Quantidade de flyers de destaque")}<span>flyers de destaque (1 produto)</span></div>
-            <p className="text-xs text-zinc-500">Total: {sizes.length} flyers · {total} produtos. Os destaques são os produtos de maior valor entre os mais relevantes; os outros são agrupados pelo que têm em comum.</p>
+            <p className="text-xs text-zinc-500">Total: {sizes.length} flyers · {total} produtos.</p>
+            <div className="space-y-2 border-t border-zinc-100 pt-3 text-sm">
+              <label className="flex flex-wrap items-center gap-2">Não repetir produtos usados nos últimos {num(avoidDays, setAvoidDays, 0, 90, "Dias sem repetir produtos")} dias</label>
+              <label className="flex items-center gap-2"><input type="checkbox" className="accent-brand-600" checked={allowVariants} onChange={(e) => setAllowVariants(e.target.checked)} />Permitir variações do mesmo produto (cores, aromas)</label>
+              <p className={cn("flex items-start gap-1.5 text-xs", ctx.aiEnabled ? "text-brand-700" : "text-zinc-500")}><Sparkles className="mt-0.5 h-3 w-3 shrink-0" />{ctx.aiEnabled ? "Relevância escolhida pela IA." : "IA não configurada: relevância pelas regras da plataforma (estoque, lançamentos e valor)."}</p>
+            </div>
           </div>
         </div>
 
@@ -226,7 +278,7 @@ export function BatchDay({ ctx }: { ctx: StudioContext }) {
 
       {groups && (
         <div ref={planRef} className="scroll-mt-20">
-          <Section n={2} title="Confira o lote" subtitle="Troque (dado) ou remova o que não fizer sentido. Os preços já estão com a regra aplicada."
+          <Section n={2} title="Confira o lote" subtitle={`${planInfo ? planInfo + " " : ""}Troque (dado) ou remova o que não fizer sentido. Os preços já estão com a regra aplicada.`}
             aside={<span className="text-xs text-zinc-500">{spare.length} produtos reservas</span>}>
             <div className="grid gap-3 lg:grid-cols-2">
               {groups.map((g, gi) => (
