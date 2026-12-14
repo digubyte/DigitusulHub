@@ -20,6 +20,26 @@ export function withConnectionLimit(url: string | undefined): string | undefined
   }
 }
 
+/**
+ * O app usa o pooler do Prisma Postgres (pooled.db.prisma.io): a conexão direta
+ * (db.prisma.io) aceita poucas conexões por papel, e cada função da Vercel abre a
+ * sua — com várias rotas aquecidas o banco recusa as novas ("too many connections
+ * for role"). A conexão direta fica só para as migrações (DATABASE_URL_UNPOOLED).
+ * O pooler trabalha em modo transação, então o Prisma não pode usar prepared
+ * statements nomeados: `pgbouncer=true` desliga isso.
+ */
+export function toPooledUrl(url: string | undefined): string | undefined {
+  if (!url || !/^postgres(ql)?:\/\//.test(url)) return url;
+  try {
+    const u = new URL(url);
+    if (u.hostname === "db.prisma.io") u.hostname = "pooled.db.prisma.io";
+    if (u.hostname === "pooled.db.prisma.io" && !u.searchParams.has("pgbouncer")) u.searchParams.set("pgbouncer", "true");
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
 const g = globalThis as unknown as { prisma?: PrismaClient };
-export const db = g.prisma ?? new PrismaClient({ log: ["error"], datasourceUrl: withConnectionLimit(process.env.DATABASE_URL) });
+export const db = g.prisma ?? new PrismaClient({ log: ["error"], datasourceUrl: withConnectionLimit(toPooledUrl(process.env.DATABASE_URL)) });
 g.prisma = db;

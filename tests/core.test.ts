@@ -91,4 +91,17 @@ describe("conexão com o banco", () => {
     expect(withConnectionLimit("prisma+postgres://accelerate.prisma-data.net/?api_key=x")).toBe("prisma+postgres://accelerate.prisma-data.net/?api_key=x");
     expect(withConnectionLimit(undefined)).toBeUndefined();
   });
+
+  it("usa o pooler do Prisma Postgres no app, sem mexer em outros bancos", async () => {
+    const { toPooledUrl } = await import("@/core/db");
+    const a = new URL(toPooledUrl("postgres://u:p@db.prisma.io:5432/postgres?sslmode=require")!);
+    expect(a.hostname).toBe("pooled.db.prisma.io");
+    expect(a.username).toBe("u");
+    expect(a.searchParams.get("sslmode")).toBe("require");
+    expect(a.searchParams.get("pgbouncer")).toBe("true");
+    expect(new URL(toPooledUrl("postgres://u:p@pooled.db.prisma.io:5432/postgres")!).searchParams.get("pgbouncer")).toBe("true");
+    expect(toPooledUrl("postgresql://u:p@ep-x.neon.tech/db?sslmode=require")).toBe("postgresql://u:p@ep-x.neon.tech/db?sslmode=require");
+    expect(toPooledUrl("prisma+postgres://accelerate.prisma-data.net/?api_key=x")).toBe("prisma+postgres://accelerate.prisma-data.net/?api_key=x");
+    expect(toPooledUrl(undefined)).toBeUndefined();
+  });
 });
